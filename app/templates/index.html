@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DataClean AI</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#081426;color:#e7f0ff;font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:24px}h1{font-size:2.4rem;margin:.2em 0}
+section{border-top:1px solid #24466f;padding:16px 0}.wide{overflow-x:auto}
+table{border-collapse:collapse;width:100%}td,th{padding:6px 10px;border-bottom:1px solid #1c3558;text-align:left}
+button,a.btn{background:#38d5f5;color:#04101f;border:0;border-radius:6px;padding:9px 16px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;margin:4px}
+#drop{display:block;border:2px dashed #38d5f5;border-radius:12px;padding:32px;text-align:center}#drop.over{background:#10294a}
+meter{width:120px}#msg{color:#ffd479}
+nav{padding:12px 24px}nav a{color:inherit;margin-right:16px}input{margin:4px;padding:8px}#auth{display:grid;max-width:340px}
+.kpi{display:inline-block;border:1px solid #38d5f555;border-radius:10px;padding:10px 18px;margin:4px;background:#ffffff0d}.kpi b{display:block;font-size:1.7rem}progress{width:60%}
+.hero{background:linear-gradient(120deg,#12356b,#0b5f7a,#3b2a78);background-size:300% 300%;animation:g 12s ease infinite alternate;color:#fff;padding:32px;border-radius:14px}@keyframes g{to{background-position:100% 100%}}
+.light{color-scheme:light;background:#f4f8ff;color:#0b1b33}@media(prefers-reduced-motion:reduce){.hero{animation:none}}</style><link rel="stylesheet" href="/static/ui.css"></head><body><nav id="nav"></nav><main>
+<section data-v="home" class="hero"><h1>Messy data in. Model-ready data out.</h1><p>Profile, review every fix, watch it run live, and export.</p><a class="btn" href="#signup">Get started</a>
+<h2>How it works</h2><ol><li>Upload CSV, Excel or JSON.</li><li>Approve or reject each recommendation.</li><li>Follow live progress and download the results.</li></ol></section>
+<section data-v="auth"><h2 id="atitle"></h2><form id="auth"><input id="fname" placeholder="Full name"><input id="email" type="email" placeholder="Email" required><input id="pw" type="password" placeholder="Password (8+ characters)" minlength="8" required><input id="pw2" type="password" placeholder="Confirm password"><label id="terms"><input type="checkbox" id="agree"> I accept the terms</label><label><input type="checkbox" id="show"> Show password</label><label id="rem"><input type="checkbox" id="remember"> Remember me</label><button>Continue</button></form></section>
+<section data-v="dashboard"><h2>Dashboard</h2><div id="kpis"></div><canvas id="trend" height="90"></canvas><h2>Processing history</h2><div id="hist"></div></section>
+<section data-v="settings"><h2>Settings</h2><p id="who"></p><button id="theme">Switch light or dark</button><button id="logout">Log out</button></section>
+<div data-v="workspace"><h1>DataClean AI</h1><p>Upload a dataset, review each suggested fix, and download the cleaned copy. Your original is never changed.</p>
+<label id="drop">Drop a CSV, Excel or JSON file here (up to 10 MB)<br><input type="file" id="file" accept=".csv,.json,.xlsx,.xls"></label>
+<p id="msg" role="status"></p><div id="out"></div><div id="live" hidden><progress id="bar" max="100" value="0"></progress> <span id="stage"></span> <button id="cancel">Cancel</button><div id="log"></div></div><canvas id="missing" height="90"></canvas><div id="result"></div></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);let id;
+function el(tag,text,parent){const e=document.createElement(tag);if(text!=null)e.textContent=text;parent&&parent.append(e);return e}
+function table(parent,head,rows){const t=el('table',null,el('div',null,parent));t.parentNode.className='wide';
+ [head,...rows].forEach((r,i)=>{const tr=el('tr',null,t);r.forEach(v=>{const c=el(i?'td':'th',null,tr);v instanceof Node?c.append(v):c.textContent=v??''})})}
+async function api(url,body){const opt={method:'POST',headers:{'X-Requested-With':'fetch'},body};
+ if(typeof body==='string')opt.headers['Content-Type']='application/json';
+ const r=await fetch(url,opt),d=await r.json().catch(()=>({error:'Request failed. The file may be over 10 MB.'}));if(!r.ok)throw Error(d.error);return d}
+async function upload(f){if(!f)return;const body=new FormData();body.append('file',f);$('#msg').textContent='Analyzing…';
+ $('#out').textContent='';$('#result').textContent='';
+ try{const d=await api('/api/datasets/upload',body);id=d.id;const o=$('#out'),p=d.profile;
+ el('h2',`Quality score ${p.score}`,o);el('p',`${p.rows} rows, ${p.columns.length} columns, ${p.missing} missing cells, ${p.duplicates} duplicate rows`,o);
+ table(o,['Column','Type','Missing','Unique','Summary'],p.columns.map(c=>{const m=el('meter');m.max=p.rows;m.value=c.missing;m.title=c.missing+' missing';return[c.name,c.type,m,c.unique,c.summary]}));
+ chart('missing','Missing values',p.columns.map(c=>c.name),p.columns.map(c=>c.missing));el('h2','Preview',o);table(o,d.preview.columns,d.preview.data);
+ el('h2','Recommendations',o);el('p','Tick the fixes you approve.',o);
+ table(o,['Apply','Column','Operation','Reason','Risk'],d.recommendations.map(r=>{const b=el('input');b.type='checkbox';b.value=r.id;b.checked=r.default;return[b,r.column,r.op,r.why,r.risk]}));
+ el('button','Clean dataset',o).onclick=run;$('#msg').textContent=''}catch(e){$('#msg').textContent=e.message}}
+async function run(){$('#msg').textContent='Cleaning…';try{
+ const d=await api(`/api/datasets/${id}/preprocess`,JSON.stringify({ids:[...document.querySelectorAll('#out input:checked')].map(b=>b.value)}));
+ const o=$('#result');o.textContent='';el('h2','Before and after',o);
+ table(o,['Measure','Before','After'],['rows','missing','duplicates','score'].map(k=>[k,d.before[k],d.after[k]]));
+ d.operations.forEach(x=>el('div',x,o));table(o,d.preview.columns,d.preview.data);
+ ['csv','xlsx','json','report','pipeline'].forEach(k=>{const a=el('a','Download '+k,o);a.className='btn';a.href=`/api/datasets/${id}/download/${k}`});
+ $('#msg').textContent='Cleaning finished.'}catch(e){$('#msg').textContent=e.message}}
+$('#file').onchange=e=>upload(e.target.files[0]);
+const z=$('#drop');z.ondragover=e=>{e.preventDefault();z.classList.add('over')};z.ondragleave=()=>z.classList.remove('over');
+z.ondrop=e=>{e.preventDefault();z.classList.remove('over');upload(e.dataTransfer.files[0])};
+</script><script>
+const charts={};let me,sock,job,mode;
+function chart(cv,label,labels,data){if(!window.Chart)return;charts[cv]?.destroy();charts[cv]=new Chart($('#'+cv),{type:'bar',data:{labels,datasets:[{label,data,backgroundColor:'#38d5f5'}]}})}
+function show(){let v=location.hash.slice(1)||'home';if(!me&&!['home','login','signup'].includes(v))v='login';mode=v;
+ const view=['login','signup'].includes(v)?'auth':v;document.querySelectorAll('[data-v]').forEach(e=>e.hidden=e.dataset.v!==view);
+ $('#atitle').textContent=v==='signup'?'Create account':'Log in';
+ ['#fname','#pw2','#terms'].forEach(s=>$(s).style.display=v==='signup'?'':'none');
+ $('#nav').textContent='';(me?['home','dashboard','workspace','settings']:['home','login','signup']).forEach(n=>el('a',n[0].toUpperCase()+n.slice(1),$('#nav')).href='#'+n);
+ if(v==='dashboard')dash();if(v==='settings')$('#who').textContent=me.name+', '+me.email}
+async function dash(){const rows=await (await fetch('/api/jobs')).json(),done=rows.filter(r=>r.status==='completed');
+ $('#kpis').textContent='';[['Datasets',new Set(rows.map(r=>r.did)).size],['Completed jobs',done.length],['Pending jobs',rows.filter(r=>['queued','running'].includes(r.status)).length],['Average quality',done.length?Math.round(done.reduce((a,r)=>a+r.score,0)/done.length):'none'],['Rows processed',done.reduce((a,r)=>a+r.rows,0)],['Issues detected',done.reduce((a,r)=>a+r.issues,0)]].forEach(([k,v])=>el('b',v,el('div',k,$('#kpis'))).parentNode.className='kpi');
+ chart('trend','Quality score after cleaning',done.map(r=>r.name).reverse(),done.map(r=>r.score).reverse());
+ $('#hist').textContent='';table($('#hist'),['Dataset','Date','Status','Score','Download'],rows.map(r=>{let a='';if(r.status==='completed'){a=el('a','CSV');a.href=`/api/datasets/${r.did}/download/csv`;a.style.color='inherit'}return[r.name,new Date(r.created*1000).toLocaleString(),r.status,r.score,a]}))}
+function connect(){if(!window.io){$('#msg').textContent='Live updates need internet access to load Socket.IO.';return}
+ sock=io();sock.on('connect',()=>job&&sock.emit('watch',job));sock.on('job',onJob)}
+function onJob(j){if(j.id!==job)return;$('#bar').value=j.progress;$('#stage').textContent=`${j.status}: ${j.stage} (${j.progress}%)`;
+ if($('#log').lastChild?.textContent!==j.stage)el('div',j.stage,$('#log'));$('#cancel').hidden=!['queued','running'].includes(j.status);
+ if(j.status==='completed')finish(j.id)}
+async function finish(j){const d=await (await fetch(`/api/jobs/${j}/results`)).json(),o=$('#result');o.textContent='';el('h2','Before and after',o);
+ table(o,['Measure','Before','After'],['rows','missing','duplicates','score'].map(k=>[k,d.before[k],d.after[k]]));d.operations.forEach(x=>el('div',x,o));table(o,d.preview.columns,d.preview.data);
+ ['csv','xlsx','json','report','pipeline'].forEach(k=>{const a=el('a','Download '+k,o);a.className='btn';a.href=`/api/datasets/${id}/download/${k}`})}
+async function run(){$('#live').hidden=false;$('#log').textContent='';$('#result').textContent='';try{
+ const d=await api(`/api/datasets/${id}/preprocess`,JSON.stringify({ids:[...document.querySelectorAll('#out input:checked')].map(b=>b.value)}));
+ job=d.job_id;sock.emit('watch',job)}catch(e){$('#msg').textContent=e.message}}
+$('#cancel').onclick=()=>api(`/api/jobs/${job}/cancel`,'{}');
+$('#show').onchange=e=>$('#pw').type=$('#pw2').type=e.target.checked?'text':'password';
+$('#auth').onsubmit=async e=>{e.preventDefault();try{if(mode==='signup'&&($('#pw').value!==$('#pw2').value||!$('#agree').checked))throw Error('Passwords must match and terms must be accepted.');
+ await api('/api/auth/'+mode,JSON.stringify({name:$('#fname').value,email:$('#email').value,password:$('#pw').value,remember:$('#remember').checked}));location.hash='dashboard';location.reload()}catch(x){alert(x.message)}};
+$('#logout').onclick=async()=>{await api('/api/auth/logout','{}');location.hash='home';location.reload()};
+$('#theme').onclick=()=>localStorage.theme=document.body.classList.toggle('light')?'light':'';
+document.body.className=localStorage.theme||'';
+onhashchange=show;fetch('/api/auth/me').then(r=>r.json()).then(d=>{me=d.user;if(me)connect();show()});
+</script><script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script><script src="/static/ui.js"></script></body></html>

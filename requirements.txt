@@ -1,0 +1,14 @@
+flask
+flask-socketio
+simple-websocket
+celery
+redis
+pandas>=2.0
+numpy
+scikit-learn
+joblib
+openpyxl
+xlrd
+pytest
+psycopg[binary]
+gunicorn
