@@ -7,13 +7,13 @@ Upload a dataset, review recommended fixes, watch the cleaning run live, and dow
 ## Screenshots
 
 ### Home
-![Home page](docs/images/home.png)
+![Home page](docs/images/Homepage.png)
 
 ### Dashboard
-![Dashboard](docs/images/dashboard.png)
+![Dashboard](docs/images/Dashboard.png)
 
 ### Workspace
-![Workspace](docs/images/workspace.png)
+![Workspace](docs/images/WorkSpace.png)
 
 ## Features
 
